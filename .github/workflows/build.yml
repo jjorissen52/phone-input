@@ -1,0 +1,59 @@
+name: build
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.11.1 }
+      # Optional. Without this secret every build has a new key, so the old app must be uninstalled first.
+      - name: Use the saved signing key
+        if: github.event_name == 'push'
+        env:
+          KEY: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY" ]; then
+            mkdir -p ~/.android
+            echo "$KEY" | base64 -d > ~/.android/debug.keystore
+          fi
+      - run: gradle -p android --no-daemon testDebugUnitTest assembleDebug
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk phone-input.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: phone-input.apk }
+
+  helper:
+    runs-on: windows-latest
+    defaults:
+      run: { working-directory: helper, shell: bash }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: helper/go.mod, cache-dependency-path: helper/go.sum }
+      - run: go vet ./... && go test ./...
+      - run: go build -trimpath -ldflags "-s -w" -o ../phone-input-helper.exe .
+      - run: ../phone-input-helper.exe -list
+      - uses: actions/upload-artifact@v4
+        with: { name: helper, path: phone-input-helper.exe }
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [android, helper]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - run: gh release create "v0.1.$GITHUB_RUN_NUMBER" phone-input.apk phone-input-helper.exe --target "$GITHUB_SHA" --title "Build $GITHUB_RUN_NUMBER" --notes "See the README for setup."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
