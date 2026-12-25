@@ -100,15 +100,15 @@ class ScreenTest {
         val request = r.lastRecognizerIntent
         assertTrue(request.hasExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE))
         r.triggerOnPartialResults(words("One"))
-        r.triggerOnSegmentResults(words("One."))
+        a.dictation.onSegmentResults(words("One."))
         r.triggerOnPartialResults(words("Two"))
-        r.triggerOnSegmentResults(words("Two."))
+        a.dictation.onSegmentResults(words("Two."))
         idle()
         assertEquals("One. Two.", text.text.toString())
         assertSame(request, r.lastRecognizerIntent)
         assertFalse(sound.isStreamMute(AudioManager.STREAM_MUSIC))
         a.findViewById<View>(R.id.dictate).performClick()
-        r.triggerOnEndOfSegmentedSession()
+        a.dictation.onEndOfSegmentedSession()
         idle()
         assertTrue(a.findViewById<View>(R.id.wave).visibility != View.VISIBLE)
     }

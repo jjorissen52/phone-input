@@ -35,7 +35,7 @@ import kotlin.math.hypot
 @SuppressLint("MissingPermission", "SetTextI18n", "UseSwitchCompatOrMaterialCode")
 class MainActivity : Activity() {
     private var keyboard: HidKeyboard? = null
-    private lateinit var dictation: Dictation
+    internal lateinit var dictation: Dictation // Tests drive this directly.
     private lateinit var kbStatus: TextView
     private lateinit var micStatus: TextView
     private lateinit var wave: WaveView
