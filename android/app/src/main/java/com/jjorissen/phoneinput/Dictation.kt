@@ -16,11 +16,16 @@ class Dictation(
     private val context: Context,
     private val onPartial: (String) -> Unit,
     private val onPhrase: (String) -> Unit,
+    private val onLevel: (Float) -> Unit,
     private val onStopped: (String?) -> Unit,
 ) : RecognitionListener {
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var failures = 0
+    private var heard = "" // Live words not yet finalized.
+
+    /** True until the last phrase has arrived, which is shortly after [active] turns false. */
+    val busy get() = recognizer != null
     var active = false
         private set
 
@@ -34,7 +39,8 @@ class Dictation(
 
     fun start() {
         if (active) return
-        close() // Drop a previous run that is still finishing.
+        keepHeard() // A previous run may still be finishing.
+        close()
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             onStopped("On-device speech recognition isn't available on this phone")
             return
@@ -55,22 +61,31 @@ class Dictation(
         main.postDelayed({ end(null) }, 3000) // In case the recognizer never answers.
     }
 
+    /** Stops at once, dropping any live words. */
     fun close() {
         active = false
+        heard = ""
         main.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         recognizer = null
     }
 
+    // The recognizer sometimes gives up on words it has already shown, so keep them.
+    private fun keepHeard() {
+        val words = heard
+        heard = ""
+        if (words.isNotEmpty()) onPhrase(words)
+    }
+
     private fun end(problem: String?) {
+        keepHeard()
         close()
-        onPartial("")
         onStopped(problem)
     }
 
     // The recognizer ends after each pause, so start it again until the user stops.
     private fun next(delayMs: Long) {
-        onPartial("")
+        keepHeard()
         if (active) main.postDelayed({ recognizer?.startListening(intent) }, delayMs) else end(null)
     }
 
@@ -79,11 +94,16 @@ class Dictation(
 
     override fun onResults(results: Bundle?) {
         failures = 0
-        text(results).takeIf { it.isNotEmpty() }?.let(onPhrase)
+        text(results).takeIf { it.isNotEmpty() }?.let { heard = it }
         next(0)
     }
 
-    override fun onPartialResults(partialResults: Bundle?) = onPartial(text(partialResults))
+    override fun onPartialResults(partialResults: Bundle?) {
+        val words = text(partialResults)
+        if (words.isEmpty()) return
+        heard = words
+        onPartial(words)
+    }
 
     override fun onError(error: Int) {
         when (error) {
@@ -105,7 +125,7 @@ class Dictation(
 
     override fun onReadyForSpeech(params: Bundle?) {}
     override fun onBeginningOfSpeech() {}
-    override fun onRmsChanged(rmsdB: Float) {}
+    override fun onRmsChanged(rmsdB: Float) = onLevel(rmsdB)
     override fun onBufferReceived(buffer: ByteArray?) {}
     override fun onEndOfSpeech() {}
     override fun onEvent(eventType: Int, params: Bundle?) {}

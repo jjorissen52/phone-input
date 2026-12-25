@@ -13,12 +13,15 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -29,15 +32,17 @@ class MainActivity : Activity() {
     private lateinit var dictation: Dictation
     private lateinit var kbStatus: TextView
     private lateinit var micStatus: TextView
-    private lateinit var partial: TextView
+    private lateinit var level: ProgressBar
     private lateinit var text: EditText
     private lateinit var dictate: Button
     private lateinit var sendButton: Button
+    private lateinit var clearButton: Button
     private lateinit var autoType: Switch
     private lateinit var live: Switch
 
     /** Set only when the user taps Stop, so leaving the app or an error never types anything. */
     private var sendWhenStopped = false
+    private var beforeDictation = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,23 +51,32 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         kbStatus = findViewById(R.id.kbStatus)
         micStatus = findViewById(R.id.micStatus)
-        partial = findViewById(R.id.partial)
         text = findViewById(R.id.text)
         dictate = findViewById(R.id.dictate)
         autoType = findViewById(R.id.autoType)
         live = findViewById(R.id.live)
         kbStatus.text = "Keyboard starting..."
 
-        dictation = Dictation(this, { partial.text = it }, ::append) { problem ->
-            dictate.text = "Start dictation"
+        level = findViewById(R.id.level)
+        clearButton = findViewById(R.id.clear)
+        val liveText = LiveText(text)
+        // Android reports loudness from about -2 to 10 dB.
+        dictation = Dictation(this, liveText::partial, liveText::phrase, { level.progress = (it * 10).toInt() + 20 }) { problem ->
+            showIdle()
             problem?.let(::toast)
             if (sendWhenStopped && problem == null) send()
             sendWhenStopped = false
         }
-        dictate.setOnClickListener { toggleDictation() }
+        setUpDictateButton()
         sendButton = findViewById(R.id.send)
-        sendButton.setOnClickListener { send() }
-        findViewById<Button>(R.id.clear).setOnClickListener { text.text.clear() }
+        sendButton.setOnClickListener {
+            when {
+                dictation.active -> stopDictation(thenSend = true)
+                dictation.busy -> sendWhenStopped = true
+                else -> send()
+            }
+        }
+        clearButton.setOnClickListener { if (dictation.busy) cancelDictation() else text.text.clear() }
         addKeys(findViewById(R.id.keys))
 
         findViewById<Button>(R.id.pair).setOnClickListener {
@@ -107,7 +121,7 @@ class MainActivity : Activity() {
     /** While the on-screen keyboard is up, hides everything not needed for editing the text. */
     private fun makeRoomForKeyboard() {
         val extras = listOf(
-            R.id.pairRow, R.id.autoType, R.id.partial, R.id.keys, R.id.live, R.id.mute, R.id.micStatus,
+            R.id.pairRow, R.id.autoType, R.id.keys, R.id.live, R.id.mute, R.id.micStatus,
         ).map { findViewById<View>(it) }
         window.setDecorFitsSystemWindows(false)
         findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { root, insets ->
@@ -120,31 +134,65 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun toggleDictation() {
-        when {
-            dictation.active -> {
-                dictate.text = "Finishing..."
-                sendWhenStopped = autoType.isChecked
-                dictation.stop()
-            }
-            !granted(RECORD_AUDIO) -> askPermissions()
-            else -> {
-                // Android gives the microphone to one user at a time.
-                if (MicService.on) {
-                    stopLive()
-                    toast("Live microphone turned off for dictation")
+    /** A quick tap starts and another stops. Holding records until you let go. */
+    @SuppressLint("ClickableViewAccessibility") // TalkBack uses the click listener instead.
+    private fun setUpDictateButton() {
+        var startedByThisPress = false
+        dictate.setOnClickListener { if (dictation.active) stopDictation(autoType.isChecked) else startDictation() }
+        dictate.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    startedByThisPress = !dictation.active
+                    if (startedByThisPress) startDictation()
                 }
-                dictate.text = "Stop dictation"
-                sendWhenStopped = false
-                dictation.start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    val held = e.eventTime - e.downTime >= HOLD_MS
+                    if (dictation.active && (held || !startedByThisPress)) stopDictation(autoType.isChecked)
+                }
             }
+            true
         }
     }
 
-    private fun append(phrase: String) {
-        val t = text.text
-        if (t.isNotEmpty() && !t.last().isWhitespace()) t.append(" ")
-        t.append(phrase)
+    private fun startDictation() {
+        if (!granted(RECORD_AUDIO)) return askPermissions()
+        // Android gives the microphone to one user at a time.
+        if (MicService.on) {
+            stopLive()
+            toast("Live microphone turned off for dictation")
+        }
+        sendWhenStopped = false
+        dictation.start()
+        if (!dictation.active) return
+        beforeDictation = text.text.toString()
+        dictate.text = "Listening... tap to stop"
+        clearButton.text = "Cancel"
+        level.visibility = View.VISIBLE
+    }
+
+    private fun stopDictation(thenSend: Boolean) {
+        sendWhenStopped = thenSend
+        dictate.text = "Finishing..."
+        dictation.stop()
+    }
+
+    /** Throws away this recording and puts the text back as it was. */
+    private fun cancelDictation() {
+        sendWhenStopped = false
+        dictation.close()
+        text.setText(beforeDictation)
+        text.setSelection(text.length())
+        showIdle()
+    }
+
+    private fun showIdle() {
+        dictate.text = getString(R.string.dictate)
+        clearButton.text = "Clear"
+        level.visibility = View.INVISIBLE
+        level.progress = 0
     }
 
     private fun send() {
@@ -240,5 +288,9 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(code, permissions, results)
         if (!granted(BLUETOOTH_CONNECT) || !granted(RECORD_AUDIO))
             toast("Allow Nearby devices and Microphone in the app's settings")
+    }
+
+    private companion object {
+        const val HOLD_MS = 500L
     }
 }
