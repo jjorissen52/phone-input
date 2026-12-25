@@ -1,0 +1,9 @@
+<resources>
+    <color name="background">#151515</color>
+    <color name="box">#20201E</color>
+    <color name="box_edge">#3A3A37</color>
+    <color name="button">#30302F</color>
+    <color name="text">#F0EFEA</color>
+    <color name="dim">#A1A096</color>
+    <color name="send">#C8613F</color>
+</resources>

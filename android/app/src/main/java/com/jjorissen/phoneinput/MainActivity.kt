@@ -12,19 +12,25 @@ import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.content.res.ColorStateList
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import kotlin.math.hypot
 
 @SuppressLint("MissingPermission", "SetTextI18n", "UseSwitchCompatOrMaterialCode")
 class MainActivity : Activity() {
@@ -32,11 +38,11 @@ class MainActivity : Activity() {
     private lateinit var dictation: Dictation
     private lateinit var kbStatus: TextView
     private lateinit var micStatus: TextView
-    private lateinit var level: ProgressBar
+    private lateinit var wave: WaveView
     private lateinit var text: EditText
-    private lateinit var dictate: Button
-    private lateinit var sendButton: Button
-    private lateinit var clearButton: Button
+    private lateinit var dictate: ImageButton
+    private lateinit var sendButton: ImageButton
+    private lateinit var discard: ImageButton
     private lateinit var autoType: Switch
     private lateinit var live: Switch
 
@@ -57,18 +63,19 @@ class MainActivity : Activity() {
         live = findViewById(R.id.live)
         kbStatus.text = "Keyboard starting..."
 
-        level = findViewById(R.id.level)
-        clearButton = findViewById(R.id.clear)
+        wave = findViewById(R.id.wave)
+        discard = findViewById(R.id.discard)
+        sendButton = findViewById(R.id.send)
         val liveText = LiveText(text)
         // Android reports loudness from about -2 to 10 dB.
-        dictation = Dictation(this, liveText::partial, liveText::phrase, { level.progress = (it * 10).toInt() + 20 }) { problem ->
-            showIdle()
+        dictation = Dictation(this, liveText::partial, liveText::phrase, { wave.level = maxOf(wave.level, (it + 2) / 12) }) { problem ->
+            render()
             problem?.let(::toast)
             if (sendWhenStopped && problem == null) send()
             sendWhenStopped = false
         }
-        setUpDictateButton()
-        sendButton = findViewById(R.id.send)
+        setUpTalkButton()
+        setUpHoldToTalk()
         sendButton.setOnClickListener {
             when {
                 dictation.active -> stopDictation(thenSend = true)
@@ -76,7 +83,13 @@ class MainActivity : Activity() {
                 else -> send()
             }
         }
-        clearButton.setOnClickListener { if (dictation.busy) cancelDictation() else text.text.clear() }
+        discard.setOnClickListener { if (dictation.busy) cancelDictation() else text.text.clear() }
+        text.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) = render()
+        })
+        render()
         addKeys(findViewById(R.id.keys))
 
         findViewById<Button>(R.id.pair).setOnClickListener {
@@ -118,42 +131,75 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    /** While the on-screen keyboard is up, hides everything not needed for editing the text. */
+    /** Keeps the composer above the on-screen keyboard, and drops the extra keys while it's up. */
     private fun makeRoomForKeyboard() {
-        val extras = listOf(
-            R.id.pairRow, R.id.autoType, R.id.keys, R.id.live, R.id.mute, R.id.micStatus,
-        ).map { findViewById<View>(it) }
+        val keys = findViewById<View>(R.id.keys)
         window.setDecorFitsSystemWindows(false)
         findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { root, insets ->
             val types = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime()
             val i = insets.getInsets(types)
             root.setPadding(i.left, i.top, i.right, i.bottom)
             val editing = insets.isVisible(WindowInsets.Type.ime())
-            extras.forEach { it.visibility = if (editing) View.GONE else View.VISIBLE }
+            keys.visibility = if (editing) View.GONE else View.VISIBLE
             WindowInsets.CONSUMED
         }
     }
 
     /** A quick tap starts and another stops. Holding records until you let go. */
     @SuppressLint("ClickableViewAccessibility") // TalkBack uses the click listener instead.
-    private fun setUpDictateButton() {
+    private fun setUpTalkButton() {
         var startedByThisPress = false
         dictate.setOnClickListener { if (dictation.active) stopDictation(autoType.isChecked) else startDictation() }
         dictate.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    v.isPressed = true
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     startedByThisPress = !dictation.active
-                    if (startedByThisPress) startDictation()
+                    if (startedByThisPress) startDictation() else v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    v.isPressed = false
                     val held = e.eventTime - e.downTime >= HOLD_MS
                     if (dictation.active && (held || !startedByThisPress)) stopDictation(autoType.isChecked)
                 }
             }
             true
+        }
+    }
+
+    /** Holding the empty text box also talks. Once there is text, holding selects it as usual. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setUpHoldToTalk() {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var talking = false
+        val begin = Runnable {
+            // Stops the text box treating this as its own long press.
+            val cancel = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+            text.onTouchEvent(cancel)
+            cancel.recycle()
+            startDictation()
+            talking = dictation.active
+        }
+        text.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    talking = false
+                    downX = e.rawX
+                    downY = e.rawY
+                    if (text.text.isEmpty() && !dictation.busy) v.postDelayed(begin, HOLD_TEXT_MS)
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (hypot(e.rawX - downX, e.rawY - downY) > slop) v.removeCallbacks(begin)
+                    talking
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.removeCallbacks(begin)
+                    if (talking && dictation.active) stopDictation(autoType.isChecked)
+                    talking.also { talking = false }
+                }
+                else -> talking
+            }
         }
     }
 
@@ -167,16 +213,15 @@ class MainActivity : Activity() {
         sendWhenStopped = false
         dictation.start()
         if (!dictation.active) return
+        dictate.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         beforeDictation = text.text.toString()
-        dictate.text = "Listening... tap to stop"
-        clearButton.text = "Cancel"
-        level.visibility = View.VISIBLE
+        render()
     }
 
     private fun stopDictation(thenSend: Boolean) {
         sendWhenStopped = thenSend
-        dictate.text = "Finishing..."
         dictation.stop()
+        render()
     }
 
     /** Throws away this recording and puts the text back as it was. */
@@ -185,14 +230,35 @@ class MainActivity : Activity() {
         dictation.close()
         text.setText(beforeDictation)
         text.setSelection(text.length())
-        showIdle()
+        render()
     }
 
-    private fun showIdle() {
-        dictate.text = getString(R.string.dictate)
-        clearButton.text = "Clear"
-        level.visibility = View.INVISIBLE
-        level.progress = 0
+    /** Shows the controls that fit the current state: idle, talking, or finishing the last words. */
+    private fun render() {
+        val busy = dictation.busy
+        val hasText = text.text.isNotEmpty()
+
+        discard.visibility = if (busy || hasText) View.VISIBLE else View.GONE
+        discard.setImageResource(if (busy) R.drawable.ic_close else R.drawable.ic_delete)
+        discard.contentDescription = getString(if (busy) R.string.cancel else R.string.clear)
+        dictate.setImageResource(if (dictation.active) R.drawable.ic_stop else R.drawable.ic_talk)
+        dictate.contentDescription = getString(if (dictation.active) R.string.stop else R.string.talk)
+        val canSend = busy || hasText
+        sendButton.backgroundTintList = ColorStateList.valueOf(getColor(if (canSend) R.color.send else R.color.button))
+        sendButton.imageAlpha = if (canSend) 255 else 110
+        wave.visibility = if (busy) View.VISIBLE else View.INVISIBLE
+        wave.running = dictation.active
+
+        // Beside the buttons when empty, above them otherwise.
+        val p = text.layoutParams as FrameLayout.LayoutParams
+        val dp = resources.displayMetrics.density
+        val bottom = if (canSend) (50 * dp).toInt() else 0
+        if (p.bottomMargin != bottom || p.marginEnd == 0 && !canSend) {
+            p.bottomMargin = bottom
+            p.marginEnd = if (canSend) 0 else (100 * dp).toInt()
+            text.layoutParams = p
+        }
+        text.hint = if (busy) null else getString(R.string.hint)
     }
 
     private fun send() {
@@ -292,5 +358,6 @@ class MainActivity : Activity() {
 
     private companion object {
         const val HOLD_MS = 500L
+        const val HOLD_TEXT_MS = 300L
     }
 }

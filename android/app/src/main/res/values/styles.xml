@@ -1,6 +1,18 @@
 <resources>
-    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
-        <item name="android:windowActionBar">false</item>
-        <item name="android:windowNoTitle">true</item>
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:colorBackground">@color/background</item>
+        <item name="android:colorAccent">@color/send</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="RoundButton">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:background">@drawable/circle</item>
+        <item name="android:backgroundTint">@color/button</item>
+        <item name="android:tint">@color/text</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:scaleType">fitCenter</item>
     </style>
 </resources>

@@ -15,7 +15,9 @@ It needs Android 12 or later and 64-bit Windows 10 or 11. Get both files from th
 4. Tap **Pair new PC**. On the PC, go to Settings > Bluetooth & devices > Add device > Bluetooth, and pick the phone. Keep the app open.
 5. When the app says the keyboard is connected, click into any text field on the PC and dictate.
 
-Tap the talk button to start and again to stop, or hold it while you speak. Words appear dimmed at the cursor in the phone's text box as you say them, and turn solid once final. **Cancel** puts the text back as it was. Fix anything you like, then tap **Send text**. Turn on **Send to PC when I stop dictating** to send everything in the box when you stop talking with the button. Pauses don't send anything.
+Tap the microphone to start talking and the square to stop, or hold the microphone while you speak. Holding the empty text box works too. Words appear dimmed as you say them and turn solid once final. Pauses don't stop or send anything.
+
+The arrow sends the text to the PC, even while you're still talking. The X throws away the recording and puts the text back as it was. Turn on **Send to PC when I stop talking** to send without tapping the arrow.
 
 Dictation never presses Enter. Use the **⏎** button for that. Line breaks you type in the text box yourself are sent as Enter.
 

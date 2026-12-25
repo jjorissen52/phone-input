@@ -1,3 +1,8 @@
 <resources>
-    <string name="dictate">Tap or hold to talk</string>
+    <string name="hint">Type or hold to talk</string>
+    <string name="talk">Talk</string>
+    <string name="stop">Stop talking</string>
+    <string name="cancel">Cancel recording</string>
+    <string name="clear">Clear text</string>
+    <string name="send">Send to PC</string>
 </resources>

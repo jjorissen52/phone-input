@@ -26,6 +26,9 @@ jobs:
       - run: gradle -p android --no-daemon testDebugUnitTest assembleDebug
         env:
           BUILD_NUMBER: ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens, path: android/app/build/screens, if-no-files-found: ignore }
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk phone-input.apk
       - uses: actions/upload-artifact@v4
         with: { name: android, path: phone-input.apk }
@@ -52,7 +55,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: { merge-multiple: true }
+        with: { merge-multiple: true, pattern: "{android,helper}" }
       - run: gh release create "v0.1.$GITHUB_RUN_NUMBER" phone-input.apk phone-input-helper.exe --target "$GITHUB_SHA" --title "Build $GITHUB_RUN_NUMBER" --notes "See the README for setup."
         env:
           GH_TOKEN: ${{ github.token }}

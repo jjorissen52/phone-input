@@ -3,29 +3,39 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent">
 <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:padding="16dp">
+    android:orientation="vertical" android:padding="12dp">
 
-    <TextView android:id="@+id/kbStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="16sp" />
-    <LinearLayout android:id="@+id/pairRow" android:layout_width="match_parent" android:layout_height="wrap_content">
-        <Button android:id="@+id/pair" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Pair new PC" />
-        <Button android:id="@+id/connect" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Connect" />
-    </LinearLayout>
+    <!-- Takes whatever height the composer leaves, and scrolls if that isn't enough. -->
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="8dp">
+            <TextView android:id="@+id/kbStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="16sp" android:paddingVertical="8dp" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                <Button android:id="@+id/pair" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Pair new PC" />
+                <Button android:id="@+id/connect" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Connect" />
+            </LinearLayout>
+            <Switch android:id="@+id/autoType" android:layout_width="match_parent" android:layout_height="52dp" android:text="Send to PC when I stop talking" />
+            <Switch android:id="@+id/live" android:layout_width="match_parent" android:layout_height="52dp" android:text="Live microphone" />
+            <Switch android:id="@+id/mute" android:layout_width="match_parent" android:layout_height="52dp" android:text="Mute live microphone" />
+            <TextView android:id="@+id/micStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/dim" />
+        </LinearLayout>
+    </ScrollView>
 
-    <Switch android:id="@+id/autoType" android:layout_width="match_parent" android:layout_height="48dp" android:text="Send to PC when I stop dictating" />
-    <EditText android:id="@+id/text" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-        android:gravity="top" android:hint="Dictate, or type here" android:inputType="textMultiLine|textCapSentences" />
-
-    <ProgressBar android:id="@+id/level" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:max="120" android:visibility="invisible" />
-    <Button android:id="@+id/dictate" android:layout_width="match_parent" android:layout_height="72dp" android:text="@string/dictate" android:textSize="18sp" />
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-        <Button android:id="@+id/send" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="2" android:text="Send text" />
-        <Button android:id="@+id/clear" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Clear" />
-    </LinearLayout>
     <LinearLayout android:id="@+id/keys" android:layout_width="match_parent" android:layout_height="wrap_content" />
 
-    <Switch android:id="@+id/live" android:layout_width="match_parent" android:layout_height="48dp" android:text="Live microphone" />
-    <Switch android:id="@+id/mute" android:layout_width="match_parent" android:layout_height="48dp" android:text="Mute" />
-    <TextView android:id="@+id/micStatus" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+        android:background="@drawable/composer" android:padding="6dp">
+        <!-- MainActivity moves this above the buttons once there is text or a recording. -->
+        <EditText android:id="@+id/text" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:background="@null" android:gravity="top" android:hint="@string/hint" android:inputType="textMultiLine|textCapSentences"
+            android:maxLines="12" android:minHeight="44dp" android:paddingHorizontal="12dp" android:paddingVertical="10dp"
+            android:textColor="@color/text" android:textColorHint="@color/dim" android:textSize="18sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:layout_gravity="bottom" android:gravity="center_vertical">
+            <ImageButton android:id="@+id/discard" style="@style/RoundButton" android:src="@drawable/ic_close" android:visibility="gone" />
+            <com.jjorissen.phoneinput.WaveView android:id="@+id/wave" android:layout_width="0dp" android:layout_height="match_parent"
+                android:layout_weight="1" android:layout_marginHorizontal="16dp" android:visibility="invisible" />
+            <ImageButton android:id="@+id/dictate" style="@style/RoundButton" android:src="@drawable/ic_talk" />
+            <ImageButton android:id="@+id/send" style="@style/RoundButton" android:layout_marginStart="12dp" android:src="@drawable/ic_send" android:contentDescription="@string/send" />
+        </LinearLayout>
+    </FrameLayout>
 </LinearLayout>
 </FrameLayout>
