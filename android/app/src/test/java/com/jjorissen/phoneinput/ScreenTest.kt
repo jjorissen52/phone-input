@@ -4,12 +4,15 @@ import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Bundle
+import android.media.AudioManager
 import android.os.Looper
+import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.View
 import android.widget.EditText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,8 +22,10 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowAudioRecord
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import java.io.File
+import java.time.Duration
 
 /** Runs the real screen against a fake recognizer, and saves pictures to build/screens. */
 @RunWith(RobolectricTestRunner::class)
@@ -41,7 +46,15 @@ class ScreenTest {
             .use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private val quietRoom = object : ShadowAudioRecord.AudioRecordSource {
+        override fun readInByteArray(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, isBlocking: Boolean): Int {
+            Thread.sleep(20)
+            return sizeInBytes
+        }
+    }
+
     private fun launch(): MainActivity {
+        ShadowAudioRecord.setSourceProvider { quietRoom }
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO)
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
         return Robolectric.buildActivity(MainActivity::class.java).setup().get()
@@ -75,6 +88,44 @@ class ScreenTest {
         idle()
         assertEquals("It looks like this. Can you", text.text.toString())
         save(a, "3-stopped")
+    }
+
+    @Test fun pausesDoNotRestartTheRecognizer() {
+        val a = launch()
+        val sound = a.getSystemService(AudioManager::class.java)
+        val text = a.findViewById<EditText>(R.id.text)
+        a.findViewById<View>(R.id.dictate).performClick()
+        idle()
+        val r = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        val request = r.lastRecognizerIntent
+        assertTrue(request.hasExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE))
+        r.triggerOnPartialResults(words("One"))
+        r.triggerOnSegmentResults(words("One."))
+        r.triggerOnPartialResults(words("Two"))
+        r.triggerOnSegmentResults(words("Two."))
+        idle()
+        assertEquals("One. Two.", text.text.toString())
+        assertSame(request, r.lastRecognizerIntent)
+        assertFalse(sound.isStreamMute(AudioManager.STREAM_MUSIC))
+        a.findViewById<View>(R.id.dictate).performClick()
+        r.triggerOnEndOfSegmentedSession()
+        idle()
+        assertTrue(a.findViewById<View>(R.id.wave).visibility != View.VISIBLE)
+    }
+
+    @Test fun fallbackMutesChimesThenRestoresSound() {
+        val a = launch()
+        val sound = a.getSystemService(AudioManager::class.java)
+        a.findViewById<View>(R.id.dictate).performClick()
+        idle()
+        val r = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        r.triggerOnError(SpeechRecognizer.ERROR_CLIENT)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertFalse(r.lastRecognizerIntent.hasExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE))
+        assertTrue(sound.isStreamMute(AudioManager.STREAM_MUSIC))
+        a.findViewById<View>(R.id.discard).performClick()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertFalse(sound.isStreamMute(AudioManager.STREAM_MUSIC))
     }
 
     @Test fun cancelRestoresTheText() {

@@ -2,6 +2,8 @@ package com.jjorissen.phoneinput
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioFormat
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -9,9 +11,17 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
+import java.io.IOException
 import java.util.Locale
 
-/** Continuous dictation using only the on-device recognizer. Use from the main thread. */
+/**
+ * Continuous dictation using only the on-device recognizer. Use from the main thread.
+ *
+ * The recognizer chimes each time it starts and stops. So where Android allows it (13 and later), this
+ * records the audio itself and keeps one session open across pauses. If that doesn't work, it falls back
+ * to restarting the recognizer after each pause, with media sound muted to hide the chimes.
+ */
 class Dictation(
     private val context: Context,
     private val onPartial: (String) -> Unit,
@@ -22,6 +32,12 @@ class Dictation(
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var failures = 0
+    private var ownAudio = false
+    private var feed: AudioFeed? = null
+    private var sessionsWithoutWords = 0
+    private val sound = context.getSystemService(AudioManager::class.java)
+    private val soundHandler = Handler(Looper.getMainLooper())
+    private var muted = false
     private var heard = "" // Live words not yet finalized.
 
     /** True until the last phrase has arrived, which is shortly after [active] turns false. */
@@ -47,17 +63,63 @@ class Dictation(
         }
         active = true
         failures = 0
-        recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also {
-            it.setRecognitionListener(this)
-            it.startListening(intent)
+        sessionsWithoutWords = 0
+        ownAudio = Build.VERSION.SDK_INT >= 33
+        recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { it.setRecognitionListener(this) }
+        listen()
+    }
+
+    private fun listen() {
+        val request = Intent(intent)
+        if (ownAudio && Build.VERSION.SDK_INT >= 33) {
+            try {
+                val f = feed ?: AudioFeed { level -> main.post { onLevel(level) } }.also { feed = it }
+                request.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, f.attach())
+                    .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                    .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                    .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, AudioFeed.RATE)
+                    // Keep going through pauses until the audio ends.
+                    .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+            } catch (e: IOException) {
+                Log.w("PhoneInputDictation", "using the recognizer's own recording", e)
+                useRecognizerAudio()
+            }
         }
+        recognizer?.startListening(request)
+    }
+
+    private fun useRecognizerAudio() {
+        ownAudio = false
+        feed?.close()
+        feed = null
+        mute()
+    }
+
+    private fun mute() {
+        soundHandler.removeCallbacksAndMessages(null)
+        if (muted || sound.isStreamMute(AudioManager.STREAM_MUSIC)) return
+        sound.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+        muted = true
+    }
+
+    private fun unmuteSoon() {
+        if (!muted) return
+        // Waits for the closing chime.
+        soundHandler.postDelayed({
+            sound.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+            muted = false
+        }, 500)
     }
 
     /** Finishes the current phrase, then stops. */
     fun stop() {
         if (!active) return
         active = false
-        recognizer?.stopListening()
+        val f = feed
+        if (f != null) {
+            f.finish() // The recognizer finishes when the audio does.
+            main.postDelayed({ recognizer?.stopListening() }, 1000)
+        } else recognizer?.stopListening()
         main.postDelayed({ end(null) }, 3000) // In case the recognizer never answers.
     }
 
@@ -68,13 +130,18 @@ class Dictation(
         main.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         recognizer = null
+        feed?.close()
+        feed = null
+        unmuteSoon()
     }
 
     // The recognizer sometimes gives up on words it has already shown, so keep them.
     private fun keepHeard() {
         val words = heard
         heard = ""
-        if (words.isNotEmpty()) onPhrase(words)
+        if (words.isEmpty()) return
+        sessionsWithoutWords = -1
+        onPhrase(words)
     }
 
     private fun end(problem: String?) {
@@ -83,10 +150,14 @@ class Dictation(
         onStopped(problem)
     }
 
-    // The recognizer ends after each pause, so start it again until the user stops.
+    // The session ended by itself, so start another unless the user has stopped.
     private fun next(delayMs: Long) {
         keepHeard()
-        if (active) main.postDelayed({ recognizer?.startListening(intent) }, delayMs) else end(null)
+        if (!active) return end(null)
+        mute()
+        // Never hearing words suggests the recognizer ignores our audio.
+        if (ownAudio && ++sessionsWithoutWords >= 2) useRecognizerAudio()
+        main.postDelayed({ listen() }, delayMs)
     }
 
     private fun text(b: Bundle?) =
@@ -97,6 +168,14 @@ class Dictation(
         text(results).takeIf { it.isNotEmpty() }?.let { heard = it }
         next(0)
     }
+
+    override fun onSegmentResults(segmentResults: Bundle) {
+        failures = 0
+        text(segmentResults).takeIf { it.isNotEmpty() }?.let { heard = it }
+        keepHeard()
+    }
+
+    override fun onEndOfSegmentedSession() = next(0)
 
     override fun onPartialResults(partialResults: Bundle?) {
         val words = text(partialResults)
@@ -117,7 +196,10 @@ class Dictation(
             }
             else -> when {
                 !active -> end(null)
-                ++failures <= 5 -> next(500)
+                ++failures <= 5 -> {
+                    if (ownAudio) useRecognizerAudio()
+                    next(500)
+                }
                 else -> end("Speech recognition failed (error $error)")
             }
         }
@@ -125,7 +207,8 @@ class Dictation(
 
     override fun onReadyForSpeech(params: Bundle?) {}
     override fun onBeginningOfSpeech() {}
-    override fun onRmsChanged(rmsdB: Float) = onLevel(rmsdB)
+    // About -2 to 10 dB. With our own audio, the feed measures loudness instead.
+    override fun onRmsChanged(rmsdB: Float) { if (feed == null) onLevel(((rmsdB + 2) / 12).coerceIn(0f, 1f)) }
     override fun onBufferReceived(buffer: ByteArray?) {}
     override fun onEndOfSpeech() {}
     override fun onEvent(eventType: Int, params: Bundle?) {}

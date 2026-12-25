@@ -67,8 +67,7 @@ class MainActivity : Activity() {
         discard = findViewById(R.id.discard)
         sendButton = findViewById(R.id.send)
         val liveText = LiveText(text)
-        // Android reports loudness from about -2 to 10 dB.
-        dictation = Dictation(this, liveText::partial, liveText::phrase, { wave.level = maxOf(wave.level, (it + 2) / 12) }) { problem ->
+        dictation = Dictation(this, liveText::partial, liveText::phrase, { wave.level = maxOf(wave.level, it) }) { problem ->
             render()
             problem?.let(::toast)
             if (sendWhenStopped && problem == null) send()
