@@ -41,6 +41,9 @@ object KeyMap {
         '–' to "-", '—' to "-", '…' to "...", ' ' to " ",
     )
 
+    /** Dictated text must never press Enter or Tab, which would submit a message or change fields. */
+    fun singleLine(text: String): String = text.replace(Regex("[\\s\\p{Z}]+"), " ").trim()
+
     fun translate(text: String): Result {
         val simple = buildString { text.forEach { append(replacements[it] ?: it.toString()) } }
         // Splits accented letters into letter + combining mark, then drops the mark.

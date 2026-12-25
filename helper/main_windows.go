@@ -23,6 +23,44 @@ func fail(format string, args ...any) {
 	os.Exit(1)
 }
 
+const cablePage = "https://vb-audio.com/Cable/"
+
+// waitForOutput explains what's missing, then carries on by itself once it's installed.
+func waitForOutput(name string) {
+	fmt.Printf("One more thing to install: this PC has no audio output called %q.\n\n", name)
+	fmt.Println("The free VB-Cable driver adds it, so other apps can use your phone as a microphone.")
+	fmt.Println("Dictation doesn't need this program or VB-Cable.")
+	fmt.Println()
+	fmt.Println("  1. Press Enter here to open", cablePage)
+	fmt.Println("  2. Download VB-Cable for Windows and extract the whole zip.")
+	fmt.Println("  3. Right-click VBCABLE_Setup_x64.exe, choose Run as administrator, then Install Driver.")
+	fmt.Println()
+	fmt.Println("You can leave this window open. It continues once VB-Cable is ready.")
+	fmt.Println("If nothing happens after installing, restart Windows and run this program again.")
+	fmt.Println()
+
+	go func() {
+		in := bufio.NewReader(os.Stdin)
+		for {
+			if _, err := in.ReadString('\n'); err != nil {
+				return
+			}
+			verb, _ := windows.UTF16PtrFromString("open")
+			page, _ := windows.UTF16PtrFromString(cablePage)
+			if err := windows.ShellExecute(0, verb, page, nil, nil, windows.SW_SHOWNORMAL); err != nil {
+				fmt.Println("Couldn't open the browser. Go to", cablePage)
+			}
+		}
+	}()
+	for {
+		time.Sleep(2 * time.Second)
+		if _, ok := findOutput(name); ok {
+			logf("Found %s", name)
+			return
+		}
+	}
+}
+
 func main() {
 	output := flag.String("output", "CABLE Input", "part of the name of the audio output to play into")
 	phone := flag.String("phone", "", "part of the paired phone's name (default: every paired phone)")
@@ -47,7 +85,7 @@ func main() {
 	}
 
 	if _, ok := findOutput(*output); !ok {
-		fail("No audio output called %q.\nInstall VB-Cable from https://vb-audio.com/Cable/, restart Windows, then run this again.", *output)
+		waitForOutput(*output)
 	}
 	var data windows.WSAData
 	if err := windows.WSAStartup(0x0202, &data); err != nil {

@@ -13,6 +13,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
@@ -30,12 +32,17 @@ class MainActivity : Activity() {
     private lateinit var partial: TextView
     private lateinit var text: EditText
     private lateinit var dictate: Button
+    private lateinit var sendButton: Button
     private lateinit var autoType: Switch
     private lateinit var live: Switch
+
+    /** Set only when the user taps Stop, so leaving the app or an error never types anything. */
+    private var sendWhenStopped = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.main)
+        makeRoomForKeyboard()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         kbStatus = findViewById(R.id.kbStatus)
         micStatus = findViewById(R.id.micStatus)
@@ -46,12 +53,15 @@ class MainActivity : Activity() {
         live = findViewById(R.id.live)
         kbStatus.text = "Keyboard starting..."
 
-        dictation = Dictation(this, { partial.text = it }, ::onPhrase) { problem ->
+        dictation = Dictation(this, { partial.text = it }, ::append) { problem ->
             dictate.text = "Start dictation"
             problem?.let(::toast)
+            if (sendWhenStopped && problem == null) send()
+            sendWhenStopped = false
         }
         dictate.setOnClickListener { toggleDictation() }
-        findViewById<Button>(R.id.send).setOnClickListener { send(it as Button) }
+        sendButton = findViewById(R.id.send)
+        sendButton.setOnClickListener { send() }
         findViewById<Button>(R.id.clear).setOnClickListener { text.text.clear() }
         addKeys(findViewById(R.id.keys))
 
@@ -94,10 +104,27 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    /** While the on-screen keyboard is up, hides everything not needed for editing the text. */
+    private fun makeRoomForKeyboard() {
+        val extras = listOf(
+            R.id.pairRow, R.id.autoType, R.id.partial, R.id.keys, R.id.live, R.id.mute, R.id.micStatus,
+        ).map { findViewById<View>(it) }
+        window.setDecorFitsSystemWindows(false)
+        findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { root, insets ->
+            val types = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime()
+            val i = insets.getInsets(types)
+            root.setPadding(i.left, i.top, i.right, i.bottom)
+            val editing = insets.isVisible(WindowInsets.Type.ime())
+            extras.forEach { it.visibility = if (editing) View.GONE else View.VISIBLE }
+            WindowInsets.CONSUMED
+        }
+    }
+
     private fun toggleDictation() {
         when {
             dictation.active -> {
                 dictate.text = "Finishing..."
+                sendWhenStopped = autoType.isChecked
                 dictation.stop()
             }
             !granted(RECORD_AUDIO) -> askPermissions()
@@ -108,15 +135,10 @@ class MainActivity : Activity() {
                     toast("Live microphone turned off for dictation")
                 }
                 dictate.text = "Stop dictation"
+                sendWhenStopped = false
                 dictation.start()
             }
         }
-    }
-
-    private fun onPhrase(phrase: String) {
-        val kb = keyboard
-        if (autoType.isChecked && kb?.isConnected == true) kb.type("$phrase ") { ok -> if (!ok) append(phrase) }
-        else append(phrase)
     }
 
     private fun append(phrase: String) {
@@ -125,7 +147,7 @@ class MainActivity : Activity() {
         t.append(phrase)
     }
 
-    private fun send(button: Button) {
+    private fun send() {
         val sending = text.text.toString()
         val kb = keyboard
         if (sending.isEmpty()) return
@@ -133,9 +155,9 @@ class MainActivity : Activity() {
             toast("Keyboard isn't connected")
             return
         }
-        button.isEnabled = false
+        sendButton.isEnabled = false
         kb.type(sending) { ok ->
-            button.isEnabled = true
+            sendButton.isEnabled = true
             // Keep anything added while the text was being typed.
             if (ok && text.text.startsWith(sending)) text.text.delete(0, sending.length)
         }

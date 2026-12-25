@@ -15,14 +15,16 @@ It needs Android 12 or later and 64-bit Windows 10 or 11. Get both files from th
 4. Tap **Pair new PC**. On the PC, go to Settings > Bluetooth & devices > Add device > Bluetooth, and pick the phone. Keep the app open.
 5. When the app says the keyboard is connected, click into any text field on the PC and dictate.
 
-Phrases go into the text box so you can fix them before tapping **Send text**. Turn on **Type phrases as I speak** to skip that step.
+Phrases go into the text box so you can fix them before tapping **Send text**. Turn on **Send to PC when I stop dictating** to send everything in the box when you tap **Stop dictation**. Pauses don't send anything.
+
+Dictation never presses Enter. Use the **⏎** button for that. Line breaks you type in the text box yourself are sent as Enter.
 
 Windows must use the US keyboard layout. Accents are dropped, and emoji are skipped.
 
 ## Set up the live microphone
 
-1. Install [VB-Cable](https://vb-audio.com/Cable/) on the PC and restart it.
-2. Run `phone-input-helper.exe`. It isn't signed, so Windows may warn you.
+1. Run `phone-input-helper.exe` on the PC. It isn't signed, so Windows may warn you.
+2. If it says [VB-Cable](https://vb-audio.com/Cable/) is missing, follow the steps it shows. Restart Windows if it doesn't continue by itself afterwards.
 3. Turn on **Live microphone** in the app.
 4. In your Windows app, choose **CABLE Output** as the microphone.
 

@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- fitsSystemWindows replaces padding, so the padding goes on the inner view. -->
+<!-- MainActivity pads the outer view to clear the system bars and on-screen keyboard. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent" android:fitsSystemWindows="true">
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent">
 <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical" android:padding="16dp">
 
     <TextView android:id="@+id/kbStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="16sp" />
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout android:id="@+id/pairRow" android:layout_width="match_parent" android:layout_height="wrap_content">
         <Button android:id="@+id/pair" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Pair new PC" />
         <Button android:id="@+id/connect" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Connect" />
     </LinearLayout>
 
-    <Switch android:id="@+id/autoType" android:layout_width="match_parent" android:layout_height="48dp" android:text="Type phrases as I speak" />
+    <Switch android:id="@+id/autoType" android:layout_width="match_parent" android:layout_height="48dp" android:text="Send to PC when I stop dictating" />
     <TextView android:id="@+id/partial" android:layout_width="match_parent" android:layout_height="wrap_content" android:lines="2" android:ellipsize="start" android:textStyle="italic" />
     <EditText android:id="@+id/text" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:gravity="top" android:hint="Dictate, or type here" android:inputType="textMultiLine|textCapSentences" />

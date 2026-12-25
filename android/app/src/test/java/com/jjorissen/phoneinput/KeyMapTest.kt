@@ -23,6 +23,12 @@ class KeyMapTest {
         )
     }
 
+    @Test fun dictatedLineBreaksNeverPressEnter() {
+        val s = KeyMap.singleLine(" One.\nTwo.\r\n\tThree.\u2028Four.\n")
+        assertEquals("One. Two. Three. Four.", s)
+        assertEquals(0, KeyMap.translate("$s ").keys.count { it.usage == KeyMap.ENTER || it.usage == KeyMap.TAB })
+    }
+
     @Test fun emojiIsSkippedOnce() {
         val r = KeyMap.translate("a😀b")
         assertEquals(1, r.skipped)

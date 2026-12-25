@@ -75,7 +75,7 @@ class Dictation(
     }
 
     private fun text(b: Bundle?) =
-        b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+        b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().let(KeyMap::singleLine)
 
     override fun onResults(results: Bundle?) {
         failures = 0
